@@ -1,0 +1,85 @@
+// ==UserScript==
+// @name         AI Studio Clean Performance & Scroll Fix
+// @namespace    http://tampermonkey.net/
+// @version      1.0
+// @description  Disables GPU blurs/animations and prevents scroll-fighting without breaking themes or code blocks.
+// @match        https://aistudio.google.com/*
+// @grant        none
+// @run-at       document-start
+// ==/UserScript==
+
+(function () {
+    'use strict';
+
+    // Set to false if your RAM optimizer extension already manages scrolling
+    const ENABLE_SCROLL_GUARD = true;
+
+    const injectPerformanceCSS = () => {
+        if (document.getElementById('aistudio-clean-perf-css')) return;
+
+        const style = document.createElement('style');
+        style.id = 'aistudio-clean-perf-css';
+        style.textContent = `
+            /* 1. Kill GPU-heavy blurs, shadows, and smooth scrolling */
+            *, *::before, *::after {
+                backdrop-filter: none !important;
+                -webkit-backdrop-filter: none !important;
+                box-shadow: none !important;
+                scroll-behavior: auto !important;
+            }
+
+            /* 2. Make animations/transitions instant without breaking opacity fades */
+            *, *::before, *::after {
+                animation-duration: 0.001ms !important;
+                animation-iteration-count: 1 !important;
+                transition-duration: 0.001ms !important;
+            }
+
+            /* 3. Isolate layout/paint and skip rendering off-screen turns */
+            ms-chat-turn, .turn {
+                contain: layout paint !important;
+                content-visibility: auto !important;
+                contain-intrinsic-size: auto 350px !important;
+            }
+        `;
+        (document.head || document.documentElement).appendChild(style);
+    };
+
+    const initScrollGuard = () => {
+        if (!ENABLE_SCROLL_GUARD) return;
+
+        const originalScrollIntoView = Element.prototype.scrollIntoView;
+        let isUserScrolling = false;
+        let scrollTimer;
+
+        const markUserScrolling = () => {
+            isUserScrolling = true;
+            clearTimeout(scrollTimer);
+            scrollTimer = setTimeout(() => {
+                isUserScrolling = false;
+            }, 1000);
+        };
+
+        window.addEventListener('wheel', markUserScrolling, { passive: true, capture: true });
+        window.addEventListener('keydown', (e) => {
+            // Only treat navigation keys as scrolling, not typing in the prompt box
+            if (e.target.closest('textarea, input, [contenteditable="true"]')) return;
+            if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(e.key)) {
+                markUserScrolling();
+            }
+        }, { passive: true, capture: true });
+
+        Element.prototype.scrollIntoView = function (...args) {
+            if (isUserScrolling && this.closest('.conversation-container, ms-chat-turn, .turns-container')) {
+                return;
+            }
+            return originalScrollIntoView.apply(this, args);
+        };
+    };
+
+    injectPerformanceCSS();
+    initScrollGuard();
+
+    // Re-ensure style exists if Angular modifies <head>
+    document.addEventListener('DOMContentLoaded', injectPerformanceCSS);
+})();
