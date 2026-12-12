@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         AI Studio Clean Performance, Scroll Fix & Auto RTL
 // @namespace    http://tampermonkey.net/
-// @version      1.1
+// @version      1.2
 // @description  Disables GPU blurs/animations, prevents scroll-fighting, and adds zero-lag per-line Persian/RTL support.
 // @match        https://aistudio.google.com/*
 // @grant        none
@@ -11,11 +11,12 @@
 (function () {
     'use strict';
 
-    // Feature toggles
-    const ENABLE_SCROLL_GUARD = true; // Set to false if another extension manages scrolling
-    const ENABLE_AUTO_RTL = true;     // Per-line RTL for Persian/Arabic, LTR for everything else
+    // Set to false if your RAM optimizer extension already manages scrolling
+    const ENABLE_SCROLL_GUARD = true;
+    // Set to false to disable per-line Persian/RTL support
+    const ENABLE_AUTO_RTL = true;
 
-    const injectCSS = () => {
+    const injectPerformanceCSS = () => {
         if (document.getElementById('aistudio-clean-perf-css')) return;
 
         const style = document.createElement('style');
@@ -42,15 +43,24 @@
                 content-visibility: auto !important;
                 contain-intrinsic-size: auto 350px !important;
             }
+        `;
+        (document.head || document.documentElement).appendChild(style);
+    };
 
-            ${ENABLE_AUTO_RTL ? `
-            /* === ZERO-CPU PER-LINE AUTO RTL / LTR === */
+    const injectRTLStyle = () => {
+        if (!ENABLE_AUTO_RTL || document.getElementById('aistudio-auto-rtl-css')) return;
 
-            /* Per-line direction for prompt input, user turns, and markdown blocks */
+        const style = document.createElement('style');
+        style.id = 'aistudio-auto-rtl-css';
+        style.textContent = `
+            /* Per-line direction for prompt input, system instructions, user turns, and markdown */
             textarea:not([aria-label*="JSON" i]):not([aria-label*="schema" i]),
             [contenteditable="true"],
             ms-chat-turn ms-text-chunk,
+            ms-chat-turn ms-text-chunk div,
+            ms-chat-turn ms-text-chunk p,
             ms-cmark-node,
+            ms-cmark-node div,
             ms-cmark-node p,
             ms-cmark-node li,
             ms-cmark-node h1, ms-cmark-node h2, ms-cmark-node h3,
@@ -100,7 +110,6 @@
             :not(pre) > code, :not(pre) > kbd, :not(pre) > samp {
                 unicode-bidi: isolate !important;
             }
-            ` : ''}
         `;
         (document.head || document.documentElement).appendChild(style);
     };
@@ -185,10 +194,14 @@
         }
     };
 
-    injectCSS();
+    injectPerformanceCSS();
+    injectRTLStyle();
     initScrollGuard();
     initAutoRTLObserver();
 
     // Re-ensure style exists if Angular modifies <head>
-    document.addEventListener('DOMContentLoaded', injectCSS);
+    document.addEventListener('DOMContentLoaded', () => {
+        injectPerformanceCSS();
+        injectRTLStyle();
+    });
 })();
