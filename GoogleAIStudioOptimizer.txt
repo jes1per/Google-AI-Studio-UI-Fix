@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         AI Studio Clean Performance, Scroll Fix & Auto RTL
 // @namespace    http://tampermonkey.net/
-// @version      1.2
+// @version      1.3
 // @description  Disables GPU blurs/animations, prevents scroll-fighting, and adds zero-lag per-line Persian/RTL support.
 // @match        https://aistudio.google.com/*
 // @grant        none
@@ -90,6 +90,36 @@
                 border-inline-start: 3px solid color-mix(in srgb, currentColor 35%, transparent) !important;
                 padding-left: 0 !important;
                 padding-inline-start: 16px !important;
+            }
+
+            /* Keep inline & display math LTR, and restore centering on block formulas */
+            ms-cmark-node ms-katex,
+            ms-cmark-node ms-katex *,
+            ms-cmark-node .katex,
+            ms-cmark-node .katex *,
+            ms-cmark-node .math-inline,
+            ms-cmark-node .math-inline *,
+            ms-cmark-node .math-display,
+            ms-cmark-node .math-display * {
+                direction: ltr !important;
+                unicode-bidi: normal !important;
+            }
+            ms-cmark-node ms-katex.inline,
+            ms-cmark-node .math-inline {
+                unicode-bidi: isolate !important;
+            }
+            ms-cmark-node ms-katex:not(.inline),
+            ms-cmark-node ms-katex:not(.inline) .katex-display,
+            ms-cmark-node .katex-display,
+            ms-cmark-node .katex-display > .katex,
+            ms-cmark-node .math-display,
+            ms-cmark-node p:has(> ms-katex:not(.inline):only-child),
+            ms-cmark-node div:has(> ms-katex:not(.inline):only-child),
+            ms-cmark-node p:has(> .katex-display:only-child),
+            ms-cmark-node div:has(> .katex-display:only-child) {
+                direction: ltr !important;
+                unicode-bidi: isolate !important;
+                text-align: center !important;
             }
 
             /* Always keep code blocks, inline code, and JSON editors strictly LTR */
