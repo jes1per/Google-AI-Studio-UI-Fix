@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         AI Studio Clean Performance, Scroll Fix & Auto RTL
 // @namespace    http://tampermonkey.net/
-// @version      1.3
+// @version      1.4
 // @description  Disables GPU blurs/animations, prevents scroll-fighting, and adds zero-lag per-line Persian/RTL support.
 // @match        https://aistudio.google.com/*
 // @grant        none
@@ -53,14 +53,13 @@
         const style = document.createElement('style');
         style.id = 'aistudio-auto-rtl-css';
         style.textContent = `
-            /* Per-line direction for prompt input, system instructions, user turns, and markdown */
+            /* Per-line direction for prompt input, system instructions, user turns, and markdown blocks */
             textarea:not([aria-label*="JSON" i]):not([aria-label*="schema" i]),
             [contenteditable="true"],
             ms-chat-turn ms-text-chunk,
-            ms-chat-turn ms-text-chunk div,
-            ms-chat-turn ms-text-chunk p,
-            ms-cmark-node,
-            ms-cmark-node div,
+            ms-chat-turn ms-text-chunk > div,
+            ms-cmark-node.cmark-node,
+            ms-cmark-node.cmark-node > div,
             ms-cmark-node p,
             ms-cmark-node li,
             ms-cmark-node h1, ms-cmark-node h2, ms-cmark-node h3,
@@ -92,38 +91,11 @@
                 padding-inline-start: 16px !important;
             }
 
-            /* Keep inline & display math LTR, and restore centering on block formulas */
-            ms-cmark-node ms-katex,
-            ms-cmark-node ms-katex *,
-            ms-cmark-node .katex,
-            ms-cmark-node .katex *,
-            ms-cmark-node .math-inline,
-            ms-cmark-node .math-inline *,
-            ms-cmark-node .math-display,
-            ms-cmark-node .math-display * {
-                direction: ltr !important;
-                unicode-bidi: normal !important;
-            }
-            ms-cmark-node ms-katex.inline,
-            ms-cmark-node .math-inline {
-                unicode-bidi: isolate !important;
-            }
-            ms-cmark-node ms-katex:not(.inline),
-            ms-cmark-node ms-katex:not(.inline) .katex-display,
-            ms-cmark-node .katex-display,
-            ms-cmark-node .katex-display > .katex,
-            ms-cmark-node .math-display,
-            ms-cmark-node p:has(> ms-katex:not(.inline):only-child),
-            ms-cmark-node div:has(> ms-katex:not(.inline):only-child),
-            ms-cmark-node p:has(> .katex-display:only-child),
-            ms-cmark-node div:has(> .katex-display:only-child) {
-                direction: ltr !important;
-                unicode-bidi: isolate !important;
-                text-align: center !important;
-            }
-
-            /* Always keep code blocks, inline code, and JSON editors strictly LTR */
-            pre, pre *, code, kbd, samp,
+            /* Always keep code blocks, inline code, and JSON editors strictly LTR (excluding KaTeX math) */
+            pre:not(ms-katex *),
+            pre:not(ms-katex *) *,
+            code:not(ms-katex *),
+            kbd, samp,
             ms-code-block, ms-code-block *,
             .monaco-editor, .monaco-editor *,
             textarea[aria-label*="JSON" i],
@@ -131,13 +103,46 @@
                 direction: ltr !important;
                 text-align: left !important;
             }
-            pre, ms-code-block {
+            pre:not(ms-katex *), ms-code-block {
                 unicode-bidi: isolate !important;
             }
-            pre code, ms-code-block code {
+            pre:not(ms-katex *) code, ms-code-block code {
                 unicode-bidi: normal !important;
             }
-            :not(pre) > code, :not(pre) > kbd, :not(pre) > samp {
+            :not(pre) > code:not(ms-katex *),
+            :not(pre) > kbd,
+            :not(pre) > samp,
+            ms-cmark-node .inline-code {
+                direction: ltr !important;
+                unicode-bidi: isolate !important;
+            }
+
+            /* Keep KaTeX math LTR, and center display formulas (including their inner pre/code) */
+            ms-katex,
+            ms-katex *,
+            .katex,
+            .katex * {
+                direction: ltr !important;
+                unicode-bidi: normal !important;
+            }
+            ms-katex.inline {
+                unicode-bidi: isolate !important;
+            }
+            ms-katex.display,
+            ms-katex:not(.inline),
+            ms-katex.display pre,
+            ms-katex.display code,
+            ms-katex:not(.inline) pre,
+            ms-katex:not(.inline) code,
+            ms-katex.display .katex-display,
+            ms-katex.display .katex-display > .katex,
+            ms-katex:not(.inline) .katex-display,
+            ms-katex:not(.inline) .katex-display > .katex {
+                direction: ltr !important;
+                text-align: center !important;
+            }
+            ms-katex.display,
+            ms-katex:not(.inline) {
                 unicode-bidi: isolate !important;
             }
         `;
