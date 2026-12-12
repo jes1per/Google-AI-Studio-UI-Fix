@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name         AI Studio Clean Performance & Scroll Fix
+// @name         AI Studio Clean Performance, Scroll Fix & Auto RTL
 // @namespace    http://tampermonkey.net/
-// @version      1.0
-// @description  Disables GPU blurs/animations and prevents scroll-fighting without breaking themes or code blocks.
+// @version      1.1
+// @description  Disables GPU blurs/animations, prevents scroll-fighting, and adds zero-lag per-line Persian/RTL support.
 // @match        https://aistudio.google.com/*
 // @grant        none
 // @run-at       document-start
@@ -11,10 +11,11 @@
 (function () {
     'use strict';
 
-    // Set to false if your RAM optimizer extension already manages scrolling
-    const ENABLE_SCROLL_GUARD = true;
+    // Feature toggles
+    const ENABLE_SCROLL_GUARD = true; // Set to false if another extension manages scrolling
+    const ENABLE_AUTO_RTL = true;     // Per-line RTL for Persian/Arabic, LTR for everything else
 
-    const injectPerformanceCSS = () => {
+    const injectCSS = () => {
         if (document.getElementById('aistudio-clean-perf-css')) return;
 
         const style = document.createElement('style');
@@ -41,6 +42,65 @@
                 content-visibility: auto !important;
                 contain-intrinsic-size: auto 350px !important;
             }
+
+            ${ENABLE_AUTO_RTL ? `
+            /* === ZERO-CPU PER-LINE AUTO RTL / LTR === */
+
+            /* Per-line direction for prompt input, user turns, and markdown blocks */
+            textarea:not([aria-label*="JSON" i]):not([aria-label*="schema" i]),
+            [contenteditable="true"],
+            ms-chat-turn ms-text-chunk,
+            ms-cmark-node,
+            ms-cmark-node p,
+            ms-cmark-node li,
+            ms-cmark-node h1, ms-cmark-node h2, ms-cmark-node h3,
+            ms-cmark-node h4, ms-cmark-node h5, ms-cmark-node h6,
+            ms-cmark-node blockquote,
+            ms-cmark-node td, ms-cmark-node th,
+            ms-cmark-node dt, ms-cmark-node dd {
+                unicode-bidi: plaintext !important;
+                text-align: start !important;
+            }
+
+            /* Fix list indentation & blockquote borders when dir="auto" resolves to RTL */
+            ms-cmark-node ul:dir(rtl),
+            ms-cmark-node ol:dir(rtl) {
+                padding-left: 0 !important;
+                padding-inline-start: 24px !important;
+            }
+            ms-cmark-node ul:dir(rtl) > li:dir(ltr),
+            ms-cmark-node ol:dir(rtl) > li:dir(ltr) {
+                margin-inline-start: 24px !important;
+            }
+            ms-cmark-node li:dir(rtl) {
+                padding-left: 0 !important;
+            }
+            ms-cmark-node blockquote:dir(rtl) {
+                border-left: none !important;
+                border-inline-start: 3px solid color-mix(in srgb, currentColor 35%, transparent) !important;
+                padding-left: 0 !important;
+                padding-inline-start: 16px !important;
+            }
+
+            /* Always keep code blocks, inline code, and JSON editors strictly LTR */
+            pre, pre *, code, kbd, samp,
+            ms-code-block, ms-code-block *,
+            .monaco-editor, .monaco-editor *,
+            textarea[aria-label*="JSON" i],
+            textarea[aria-label*="schema" i] {
+                direction: ltr !important;
+                text-align: left !important;
+            }
+            pre, ms-code-block {
+                unicode-bidi: isolate !important;
+            }
+            pre code, ms-code-block code {
+                unicode-bidi: normal !important;
+            }
+            :not(pre) > code, :not(pre) > kbd, :not(pre) > samp {
+                unicode-bidi: isolate !important;
+            }
+            ` : ''}
         `;
         (document.head || document.documentElement).appendChild(style);
     };
@@ -77,9 +137,58 @@
         };
     };
 
-    injectPerformanceCSS();
+    // Lightweight structural dir="auto" helper (only for lists, blockquotes, and tables)
+    const initAutoRTLObserver = () => {
+        if (!ENABLE_AUTO_RTL) return;
+
+        const STRUCTURAL_SELECTOR = 'ms-cmark-node ul, ms-cmark-node ol, ms-cmark-node li, ms-cmark-node blockquote, ms-cmark-node table';
+
+        const applyDirAuto = (root) => {
+            if (!root || root.nodeType !== 1) return;
+            if (root.matches(STRUCTURAL_SELECTOR) && !root.hasAttribute('dir')) {
+                root.setAttribute('dir', 'auto');
+            }
+            // Skip querySelectorAll on leaf elements (e.g. streamed inline spans)
+            if (root.childElementCount > 0) {
+                const nodes = root.querySelectorAll(STRUCTURAL_SELECTOR);
+                for (let i = 0; i < nodes.length; i++) {
+                    if (!nodes[i].hasAttribute('dir')) {
+                        nodes[i].setAttribute('dir', 'auto');
+                    }
+                }
+            }
+        };
+
+        const startObserver = () => {
+            if (!document.body) return;
+            applyDirAuto(document.body);
+
+            const observer = new MutationObserver((mutations) => {
+                for (let i = 0; i < mutations.length; i++) {
+                    const added = mutations[i].addedNodes;
+                    for (let j = 0; j < added.length; j++) {
+                        if (added[j].nodeType === 1) {
+                            applyDirAuto(added[j]);
+                        }
+                    }
+                }
+            });
+
+            // Only watch element additions; never watch characterData or attributes
+            observer.observe(document.body, { childList: true, subtree: true });
+        };
+
+        if (document.body) {
+            startObserver();
+        } else {
+            document.addEventListener('DOMContentLoaded', startObserver, { once: true });
+        }
+    };
+
+    injectCSS();
     initScrollGuard();
+    initAutoRTLObserver();
 
     // Re-ensure style exists if Angular modifies <head>
-    document.addEventListener('DOMContentLoaded', injectPerformanceCSS);
+    document.addEventListener('DOMContentLoaded', injectCSS);
 })();
