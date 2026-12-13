@@ -4,6 +4,8 @@
 // @version      1.4
 // @description  Disables GPU blurs/animations, prevents scroll-fighting, and adds zero-lag per-line Persian/RTL support.
 // @match        https://aistudio.google.com/*
+// @updateURL    https://github.com/jes1per/Google-AI-Studio-UI-Fix/raw/refs/heads/main/GoogleAIStudioOptimizer.user.js
+// @downloadURL  https://github.com/jes1per/Google-AI-Studio-UI-Fix/raw/refs/heads/main/GoogleAIStudioOptimizer.user.js
 // @grant        none
 // @run-at       document-start
 // ==/UserScript==
