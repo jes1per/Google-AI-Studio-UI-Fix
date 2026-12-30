@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name         AI Studio Clean Performance, Scroll Fix & Auto RTL
+// @name         AI Studio Clean Performance, Scroll Fix & Download Blocker
 // @namespace    http://tampermonkey.net/
-// @version      1.4
-// @description  Disables GPU blurs/animations, prevents scroll-fighting, and adds zero-lag per-line Persian/RTL support.
+// @version      2.0
+// @description  Disables GPU blurs/animations, prevents scroll-fighting, and blocks automatic Google Drive media re-downloads.
 // @match        https://aistudio.google.com/*
 // @updateURL    https://github.com/jes1per/Google-AI-Studio-UI-Fix/raw/refs/heads/main/GoogleAIStudioOptimizer.user.js
 // @downloadURL  https://github.com/jes1per/Google-AI-Studio-UI-Fix/raw/refs/heads/main/GoogleAIStudioOptimizer.user.js
@@ -15,8 +15,10 @@
 
     // Set to false if your RAM optimizer extension already manages scrolling
     const ENABLE_SCROLL_GUARD = true;
-    // Set to false to disable per-line Persian/RTL support
-    const ENABLE_AUTO_RTL = true;
+    // Block automatic Google Drive media downloads while keeping uploads and prompts working
+    const BLOCK_DRIVE_DOWNLOADS = true;
+    // Log blocked downloads to the console for troubleshooting
+    const DEBUG_DOWNLOADS = false;
 
     const injectPerformanceCSS = () => {
         if (document.getElementById('aistudio-clean-perf-css')) return;
@@ -44,108 +46,6 @@
                 contain: layout paint !important;
                 content-visibility: auto !important;
                 contain-intrinsic-size: auto 350px !important;
-            }
-        `;
-        (document.head || document.documentElement).appendChild(style);
-    };
-
-    const injectRTLStyle = () => {
-        if (!ENABLE_AUTO_RTL || document.getElementById('aistudio-auto-rtl-css')) return;
-
-        const style = document.createElement('style');
-        style.id = 'aistudio-auto-rtl-css';
-        style.textContent = `
-            /* Per-line direction for prompt input, system instructions, user turns, and markdown blocks */
-            textarea:not([aria-label*="JSON" i]):not([aria-label*="schema" i]),
-            [contenteditable="true"],
-            ms-chat-turn ms-text-chunk,
-            ms-chat-turn ms-text-chunk > div,
-            ms-cmark-node.cmark-node,
-            ms-cmark-node.cmark-node > div,
-            ms-cmark-node p,
-            ms-cmark-node li,
-            ms-cmark-node h1, ms-cmark-node h2, ms-cmark-node h3,
-            ms-cmark-node h4, ms-cmark-node h5, ms-cmark-node h6,
-            ms-cmark-node blockquote,
-            ms-cmark-node td, ms-cmark-node th,
-            ms-cmark-node dt, ms-cmark-node dd {
-                unicode-bidi: plaintext !important;
-                text-align: start !important;
-            }
-
-            /* Fix list indentation & blockquote borders when dir="auto" resolves to RTL */
-            ms-cmark-node ul:dir(rtl),
-            ms-cmark-node ol:dir(rtl) {
-                padding-left: 0 !important;
-                padding-inline-start: 24px !important;
-            }
-            ms-cmark-node ul:dir(rtl) > li:dir(ltr),
-            ms-cmark-node ol:dir(rtl) > li:dir(ltr) {
-                margin-inline-start: 24px !important;
-            }
-            ms-cmark-node li:dir(rtl) {
-                padding-left: 0 !important;
-            }
-            ms-cmark-node blockquote:dir(rtl) {
-                border-left: none !important;
-                border-inline-start: 3px solid color-mix(in srgb, currentColor 35%, transparent) !important;
-                padding-left: 0 !important;
-                padding-inline-start: 16px !important;
-            }
-
-            /* Always keep code blocks, inline code, and JSON editors strictly LTR (excluding KaTeX math) */
-            pre:not(ms-katex *),
-            pre:not(ms-katex *) *,
-            code:not(ms-katex *),
-            kbd, samp,
-            ms-code-block, ms-code-block *,
-            .monaco-editor, .monaco-editor *,
-            textarea[aria-label*="JSON" i],
-            textarea[aria-label*="schema" i] {
-                direction: ltr !important;
-                text-align: left !important;
-            }
-            pre:not(ms-katex *), ms-code-block {
-                unicode-bidi: isolate !important;
-            }
-            pre:not(ms-katex *) code, ms-code-block code {
-                unicode-bidi: normal !important;
-            }
-            :not(pre) > code:not(ms-katex *),
-            :not(pre) > kbd,
-            :not(pre) > samp,
-            ms-cmark-node .inline-code {
-                direction: ltr !important;
-                unicode-bidi: isolate !important;
-            }
-
-            /* Keep KaTeX math LTR, and center display formulas (including their inner pre/code) */
-            ms-katex,
-            ms-katex *,
-            .katex,
-            .katex * {
-                direction: ltr !important;
-                unicode-bidi: normal !important;
-            }
-            ms-katex.inline {
-                unicode-bidi: isolate !important;
-            }
-            ms-katex.display,
-            ms-katex:not(.inline),
-            ms-katex.display pre,
-            ms-katex.display code,
-            ms-katex:not(.inline) pre,
-            ms-katex:not(.inline) code,
-            ms-katex.display .katex-display,
-            ms-katex.display .katex-display > .katex,
-            ms-katex:not(.inline) .katex-display,
-            ms-katex:not(.inline) .katex-display > .katex {
-                direction: ltr !important;
-                text-align: center !important;
-            }
-            ms-katex.display,
-            ms-katex:not(.inline) {
-                unicode-bidi: isolate !important;
             }
         `;
         (document.head || document.documentElement).appendChild(style);
@@ -183,62 +83,52 @@
         };
     };
 
-    // Lightweight structural dir="auto" helper (only for lists, blockquotes, and tables)
-    const initAutoRTLObserver = () => {
-        if (!ENABLE_AUTO_RTL) return;
+    const initDownloadBlocker = () => {
+        if (!BLOCK_DRIVE_DOWNLOADS || typeof window.fetch !== 'function') return;
 
-        const STRUCTURAL_SELECTOR = 'ms-cmark-node ul, ms-cmark-node ol, ms-cmark-node li, ms-cmark-node blockquote, ms-cmark-node table';
+        const originalFetch = window.fetch;
+        const DRIVE_FILE_PATH = /^\/drive\/v3\/files\/[^/]+$/;
 
-        const applyDirAuto = (root) => {
-            if (!root || root.nodeType !== 1) return;
-            if (root.matches(STRUCTURAL_SELECTOR) && !root.hasAttribute('dir')) {
-                root.setAttribute('dir', 'auto');
+        const isDriveMediaDownload = (input, init) => {
+            let url;
+            try {
+                const rawUrl = input instanceof Request ? input.url : String(input);
+                url = new URL(rawUrl, location.href);
+            } catch {
+                return false;
             }
-            // Skip querySelectorAll on leaf elements (e.g. streamed inline spans)
-            if (root.childElementCount > 0) {
-                const nodes = root.querySelectorAll(STRUCTURAL_SELECTOR);
-                for (let i = 0; i < nodes.length; i++) {
-                    if (!nodes[i].hasAttribute('dir')) {
-                        nodes[i].setAttribute('dir', 'auto');
-                    }
-                }
-            }
+
+            if (url.hostname !== 'www.googleapis.com') return false;
+            if (!DRIVE_FILE_PATH.test(url.pathname)) return false;
+            if (url.searchParams.get('alt') !== 'media') return false;
+
+            const method = ((init && init.method) || (input instanceof Request ? input.method : 'GET')).toUpperCase();
+            return method === 'GET';
         };
 
-        const startObserver = () => {
-            if (!document.body) return;
-            applyDirAuto(document.body);
-
-            const observer = new MutationObserver((mutations) => {
-                for (let i = 0; i < mutations.length; i++) {
-                    const added = mutations[i].addedNodes;
-                    for (let j = 0; j < added.length; j++) {
-                        if (added[j].nodeType === 1) {
-                            applyDirAuto(added[j]);
-                        }
-                    }
+        window.fetch = function (input, init) {
+            if (isDriveMediaDownload(input, init)) {
+                if (DEBUG_DOWNLOADS) {
+                    const rawUrl = input instanceof Request ? input.url : String(input);
+                    console.info('[AI Studio Optimizer] Blocked Drive media download:', rawUrl);
                 }
-            });
 
-            // Only watch element additions; never watch characterData or attributes
-            observer.observe(document.body, { childList: true, subtree: true });
+                // Return an empty successful response so AI Studio does not retry
+                const response = new Response(new Blob([], { type: 'audio/mpeg' }), {
+                    status: 200,
+                    statusText: 'OK',
+                    headers: { 'Content-Type': 'audio/mpeg' },
+                });
+                return Promise.resolve(response);
+            }
+            return originalFetch.apply(this, arguments);
         };
-
-        if (document.body) {
-            startObserver();
-        } else {
-            document.addEventListener('DOMContentLoaded', startObserver, { once: true });
-        }
     };
 
     injectPerformanceCSS();
-    injectRTLStyle();
     initScrollGuard();
-    initAutoRTLObserver();
+    initDownloadBlocker();
 
     // Re-ensure style exists if Angular modifies <head>
-    document.addEventListener('DOMContentLoaded', () => {
-        injectPerformanceCSS();
-        injectRTLStyle();
-    });
+    document.addEventListener('DOMContentLoaded', injectPerformanceCSS);
 })();
